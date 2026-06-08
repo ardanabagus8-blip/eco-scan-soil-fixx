@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EcoScan - Kamera Pendeteksi Kesuburan Tanah (V3)</title>
+    <!-- Tailwind CSS via CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <!-- TensorFlow.js and Teachable Machine Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+    <style>
+        .gradient-bg {
+            background: linear-gradient(135deg, #111827 0%, #064e3b 100%);
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+    </style>
+</head>
+<body class="gradient-bg text-gray-100 min-h-screen font-sans antialiased selection:bg-emerald-500 selection:text-white">
+
+    <div class="max-w-4xl mx-auto px-4 py-8">
+        <!-- Header Section -->
+        <header class="text-center mb-10">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-sm mb-4">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707M16.243 17.657l.707.707M6.343 6.343l.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                </svg>
+                AgriTech Smart Innovation v3.0 (Kamera Belakang + GSheets)
+            </div>
+            <h1 class="text-3xl md:text-4xl font-extrabold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-emerald-400 via-green-300 to-teal-400 mb-3">
+                EcoScan Soil Detector
+            </h1>
+            <p class="text-gray-400 max-w-xl mx-auto text-sm md:text-base">
+                Deteksi sampel tanah lewat kamera belakang HP Anda. Hasil analisis otomatis terkirim langsung ke Google Sheets.
+            </p>
+        </header>
+
+        <!-- Main Content Grid -->
+        <main class="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
+            
+            <!-- Left Column: Camera Viewport -->
+            <section class="md:col-span-7 glass-panel rounded-2xl p-5 shadow-2xl relative overflow-hidden transition-all duration-300 hover:border-emerald-500/30">
+                <div class="absolute top-0 left-0 w-16 h-1 bg-gradient-to-r from-emerald-500 to-teal-500"></div>
+                
+                <h2 class="text-lg font-bold text-gray-200 mb-4 flex items-center justify-between">
+                    <span class="flex items-center gap-2">
+                        <span id="camera-status-dot" class="w-2 h-2 rounded-full bg-gray-500"></span>
+                        <span id="camera-status-text">Kamera Belakang Bersiap</span>
+                    </span>
+                </h2>
+
+                <!-- Webcam & Freeze Container Box -->
+                <div class="relative w-full aspect-video bg-gray-900/60 rounded-xl border border-gray-800 flex flex-col items-center justify-center overflow-hidden shadow-inner group" id="webcam-container">
+                    <!-- Overlay Grid Visualizer -->
+                    <div id="camera-grid" class="absolute inset-0 border-2 border-dashed border-emerald-500/20 pointer-events-none rounded-xl hidden m-4"></div>
+                    
+                    <!-- Placeholder UI before camera activation -->
+                    <div id="camera-placeholder" class="text-center p-6 flex flex-col items-center z-10">
+                        <div class="w-16 h-16 rounded-full bg-emerald-500/10 flex items-center justify-center text-emerald-400 border border-emerald-500/20 mb-4 shadow-lg shadow-emerald-500/5">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                            </svg>
+                        </div>
+                        <p class="text-sm font-medium text-gray-300 mb-1">Kamera Belum Aktif</p>
+                        <p class="text-xs text-gray-500 max-w-xs">Klik tombol 'Aktifkan Kamera Belakang' di bawah.</p>
+                    </div>
+
+                    <!-- Loading State Spinner -->
+                    <div id="loading-spinner" class="hidden absolute inset-0 bg-gray-950/80 flex-col items-center justify-center z-20 backdrop-blur-sm">
+                        <div class="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mb-3"></div>
+                        <p class="text-xs text-emerald-400 font-mono tracking-wider uppercase">Memuat Model AI...</p>
+                    </div>
+
+                    <!-- Canvas Frame for Storing Captured Static Image -->
+                    <canvas id="capture-canvas" class="hidden absolute inset-0 w-full h-full object-cover rounded-xl z-10"></canvas>
+                </div>
+
+                <!-- Control Buttons Layout -->
+                <div class="mt-5 space-y-3">
+                    <button id="start-btn" onclick="init()" class="w-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 active:scale-[0.99] text-white font-bold py-3.5 px-6 rounded-xl transition-all duration-200 shadow-lg shadow-emerald-900/30 flex items-center justify-center gap-2 cursor-pointer text-sm tracking-wide">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                        </svg>
+                        Aktifkan Kamera Belakang
+                    </button>
+
+                    <!-- Capture and Analyze Button -->
+                    <button id="action-btn" onclick="handleActionClick()" class="hidden w-full bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 active:scale-[0.99] text-white font-bold py-3.5 px-6 rounded-xl transition-all duration-200 shadow-lg shadow-indigo-900/30 flex items-center justify-center gap-2 cursor-pointer text-sm tracking-wide">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                        </svg>
+                        <span id="action-btn-text">Cekrek & Analisis Tanah</span>
+                    </button>
+                </div>
+            </section>
+
+            <!-- Right Column: Live Detection Output -->
+            <section class="md:col-span-5 flex flex-col gap-5">
+                
+                <!-- Main Diagnostics Block -->
+                <div class="glass-panel rounded-2xl p-5 shadow-2xl relative overflow-hidden transition-all duration-300 hover:border-teal-500/30 flex-1">
+                    <div class="absolute top-0 left-0 w-16 h-1 bg-gradient-to-r from-teal-500 to-cyan-500"></div>
+                    
+                    <h2 class="text-lg font-bold text-gray-200 mb-4 flex items-center gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-teal-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
+                        </svg>
+                        Hasil Analisis Tanah
+                    </h2>
+
+                    <!-- Status Display Screen -->
+                    <div class="bg-gray-950/40 rounded-xl p-5 border border-gray-800 text-center mb-5 min-h-[140px] flex flex-col justify-center items-center">
+                        <p class="text-xs font-mono text-gray-500 uppercase tracking-widest mb-1">Status Analisis</p>
+                        <div id="status-display" class="text-xl font-bold text-gray-500 tracking-tight transition-colors duration-200">
+                            Menunggu Sampel Foto...
+                        </div>
+                        <div id="accuracy-pill" class="hidden mt-3 px-3 py-1 rounded-full text-xs font-semibold bg-gray-800 border border-gray-700 text-gray-300 transition-all duration-200">
+                            Akurasi: <span id="accuracy-display" class="font-bold font-mono">0.0%</span>
+                        </div>
+                    </div>
+
+                    <!-- Breakdown Percentage Bars -->
+                    <div class="space-y-4">
+                        <h3 class="text-xs font-semibold uppercase text-gray-400 tracking-wider">Rincian Probabilitas:</h3>
+                        
+                        <!-- Class 1: Tanah Subur -->
+                        <div class="space-y-1.5">
+                            <div class="flex justify-between text-xs font-medium">
+                                <span class="flex items-center gap-1.5 text-gray-300">
+                                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Tanah_Subur
+                                </span>
+                                <span class="font-mono text-emerald-400" id="val-subur">0.0%</span>
+                            </div>
+                            <div class="w-full h-2.5 bg-gray-900 rounded-full overflow-hidden border border-gray-800/80">
+                                <div id="bar-subur" class="h-full bg-gradient-to-r from-emerald-500 to-green-400 rounded-full transition-all duration-300 ease-out" style="width: 0%"></div>
+                            </div>
+                        </div>
+
+                        <!-- Class 2: Tanah Tidak Subur -->
+                        <div class="space-y-1.5">
+                            <div class="flex justify-between text-xs font-medium">
+                                <span class="flex items-center gap-1.5 text-gray-300">
+                                    <span class="w-2 h-2 rounded-full bg-rose-500"></span> Tanah_Tidak_Subur
+                                </span>
+                                <span class="font-mono text-rose-400" id="val-tidaksubur">0.0%</span>
+                            </div>
+                            <div class="w-full h-2.5 bg-gray-900 rounded-full overflow-hidden border border-gray-800/80">
+                                <div id="bar-tidaksubur" class="h-full bg-gradient-to-r from-rose-500 to-amber-500 rounded-full transition-all duration-300 ease-out" style="width: 0%"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Database Status Message Box -->
+                <div id="db-alert" class="hidden glass-panel rounded-xl p-3.5 border-dashed border-emerald-500/30 flex gap-3 items-start bg-emerald-500/5">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-emerald-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <div class="text-[11px] text-emerald-300 leading-relaxed">
+                        <span class="font-semibold" id="db-alert-title">Mengirim data...</span>
+                        <p id="db-alert-desc" class="text-gray-400 mt-0.5">Memproses transmisi data ke Google Sheets Web App.</p>
+                    </div>
+                </div>
+
+            </section>
+        </main>
+
+        <!-- Footer -->
+        <footer class="mt-16 text-center text-xs text-gray-600 border-t border-gray-900 pt-6">
+            &copy; 2026 EcoScan - Proyek Website Deteksi AI Terintegrasi Google Sheets.
+        </footer>
+    </div>
+
+    <!-- Machine Learning & Google Sheets Logic -->
+    <script type="text/javascript">
+        // Teachable Machine endpoint URL
+        const URL = "https://teachablemachine.withgoogle.com/models/CoTeOmXHu/";
+
+        // TODO: Tempelkan URL Deployment Google Apps Script Web App Anda di bawah ini
+        const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwNX5QBw7E5gEVD_UiqQzUMMkwiY_NSelBRu63AHMxT-N-SG1NReW3Z9HfVfYLkrRot/exec";
+
+        let model, webcam, maxPredictions;
+        let isInitialized = false;
+        let isLive = false;
+
+        // Load the image model and setup the webcam (Configured for BACK CAMERA)
+        async function init() {
+            if (isInitialized) return;
+            
+            const startBtn = document.getElementById("start-btn");
+            const actionBtn = document.getElementById("action-btn");
+            const loadingSpinner = document.getElementById("loading-spinner");
+            const cameraPlaceholder = document.getElementById("camera-placeholder");
+            const webcamContainer = document.getElementById("webcam-container");
+            const cameraStatusDot = document.getElementById("camera-status-dot");
+            const cameraStatusText = document.getElementById("camera-status-text");
+            const cameraGrid = document.getElementById("camera-grid");
+
+            loadingSpinner.classList.remove("hidden");
+            startBtn.disabled = true;
+            startBtn.classList.add("opacity-50", "cursor-not-allowed");
+
+            try {
+                const modelURL = URL + "model.json";
+                const metadataURL = URL + "metadata.json";
+
+                // Load Teachable Machine model
+                model = await tmImage.load(modelURL, metadataURL);
+                maxPredictions = model.getTotalClasses();
+
+                // Setup Webcam dengan opsi kamera belakang (facingMode: environment)
+                const flip = false; // Kamera belakang umumnya tidak di-mirror agar tulisan tidak terbalik
+                webcam = new tmImage.Webcam(480, 270, flip);
+                
+                // Menginstruksikan modul agar memprioritaskan kamera belakang HP
+                await webcam.setup({ facingMode: "environment" }); 
+                await webcam.play();
+                
+                loadingSpinner.classList.add("hidden");
+                cameraPlaceholder.classList.add("hidden");
+                cameraGrid.classList.remove("hidden");
+                
+                const canvas = webcam.canvas;
+                canvas.id = "live-webcam-canvas";
+                canvas.className = "w-full h-full object-cover rounded-xl";
+                webcamContainer.appendChild(canvas);
+                
+                isInitialized = true;
+                isLive = true;
+                
+                startBtn.classList.add("hidden");
+                actionBtn.classList.remove("hidden");
+                
+                cameraStatusDot.className = "w-2 h-2 rounded-full bg-emerald-500 animate-pulse";
+                cameraStatusText.innerText = "Kamera Belakang Aktif - Menunggu Cekrek";
+
+                window.requestAnimationFrame(loop);
+
+            } catch (error) {
+                console.error("Camera startup crashed:", error);
+                alert("Gagal mengakses kamera belakang atau memuat model AI. Pastikan Anda memberikan izin akses kamera.");
+                loadingSpinner.classList.add("hidden");
+                startBtn.disabled = false;
+                startBtn.classList.remove("opacity-50", "cursor-not-allowed");
+            }
+        }
+
+        function loop() {
+            if (isLive) {
+                webcam.update(); 
+                window.requestAnimationFrame(loop);
+            }
+        }
+
+        // Handles conditional logic for Freeze and Unfreeze
+        function handleActionClick() {
+            const actionBtnText = document.getElementById("action-btn-text");
+            const actionBtn = document.getElementById("action-btn");
+            const liveCanvas = document.getElementById("live-webcam-canvas");
+            const captureCanvas = document.getElementById("capture-canvas");
+            const cameraStatusDot = document.getElementById("camera-status-dot");
+            const cameraStatusText = document.getElementById("camera-status-text");
+            const cameraGrid = document.getElementById("camera-grid");
+            const dbAlert = document.getElementById("db-alert");
+
+            if (isLive) {
+                // STATE A: Ambil Foto (Freeze) & Analisis
+                isLive = false; 
+
+                const ctx = captureCanvas.getContext("2d");
+                captureCanvas.width = liveCanvas.width;
+                captureCanvas.height = liveCanvas.height;
+                ctx.drawImage(liveCanvas, 0, 0, liveCanvas.width, liveCanvas.height);
+                
+                liveCanvas.classList.add("hidden");
+                captureCanvas.classList.remove("hidden");
+                cameraGrid.classList.add("hidden");
+
+                cameraStatusDot.className = "w-2 h-2 rounded-full bg-blue-500";
+                cameraStatusText.innerText = "Gambar Terkunci (Freeze)";
+
+                predictCapturedFrame(captureCanvas);
+
+                actionBtnText.innerText = "Uji Tanah Baru";
+                actionBtn.className = "w-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 active:scale-[0.99] text-white font-bold py-3.5 px-6 rounded-xl transition-all duration-200 shadow-lg shadow-emerald-900/30 flex items-center justify-center gap-2 cursor-pointer text-sm tracking-wide";
+            } else {
+                // STATE B: Reset Kembali ke Live View
+                isLive = true;
+                
+                captureCanvas.classList.add("hidden");
+                liveCanvas.classList.remove("hidden");
+                cameraGrid.classList.remove("hidden");
+                dbAlert.classList.add("hidden"); 
+
+                cameraStatusDot.className = "w-2 h-2 rounded-full bg-emerald-500 animate-pulse";
+                cameraStatusText.innerText = "Kamera Belakang Aktif - Menunggu Cekrek";
+
+                window.requestAnimationFrame(loop);
+
+                actionBtnText.innerText = "Cekrek & Analisis Tanah";
+                actionBtn.className = "w-full bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 active:scale-[0.99] text-white font-bold py-3.5 px-6 rounded-xl transition-all duration-200 shadow-lg shadow-indigo-900/30 flex items-center justify-center gap-2 cursor-pointer text-sm tracking-wide";
+            }
+        }
+
+        // Evaluate captured image frame
+        async function predictCapturedFrame(targetCanvas) {
+            const prediction = await model.predict(targetCanvas);
+            
+            let highestClass = "";
+            let highestScore = 0;
+
+            for (let i = 0; i < maxPredictions; i++) {
+                const className = prediction[i].className;
+                const probability = prediction[i].probability;
+                const percentageString = (probability * 100).toFixed(1) + "%";
+
+                if (probability > highestScore) {
+                    highestScore = probability;
+                    highestClass = className;
+                }
+
+                if (className.toLowerCase().includes("tidak")) {
+                    document.getElementById("val-tidaksubur").innerText = percentageString;
+                    document.getElementById("bar-tidaksubur").style.width = (probability * 100) + "%";
+                } else if (className.toLowerCase().includes("subur")) {
+                    document.getElementById("val-subur").innerText = percentageString;
+                    document.getElementById("bar-subur").style.width = (probability * 100) + "%";
+                }
+            }
+
+            const statusDisplay = document.getElementById("status-display");
+            const accuracyDisplay = document.getElementById("accuracy-display");
+            const accuracyPill = document.getElementById("accuracy-pill");
+
+            statusDisplay.innerText = highestClass;
+            accuracyDisplay.innerText = (highestScore * 100).toFixed(1) + "%";
+            accuracyPill.classList.remove("hidden");
+
+            if (highestClass.toLowerCase().includes("tidak")) {
+                statusDisplay.className = "text-2xl font-black text-rose-500 tracking-tight";
+            } else if (highestClass.toLowerCase().includes("subur")) {
+                statusDisplay.className = "text-2xl font-black text-emerald-400 tracking-tight";
+            }
+
+            // Atur format waktu lokal WIB
+            const currentTime = new Date().toLocaleString("id-ID", { timeZone: "Asia/Jakarta" });
+            const finalAccuracyPercent = (highestScore * 100).toFixed(1) + "%";
+
+            // Kirim data hasil analisa tunggal
+            kirimDataKeGoogleSheets(currentTime, highestClass, finalAccuracyPercent);
+        }
+
+        // Mengirimkan payload data menggunakan HTTP POST ke Google Sheets
+        function kirimDataKeGoogleSheets(waktu, hasilDeteksi, akurasi) {
+            const dbAlert = document.getElementById("db-alert");
+            const dbAlertTitle = document.getElementById("db-alert-title");
+            const dbAlertDesc = document.getElementById("db-alert-desc");
+
+            // Tampilkan kotak status pengiriman data
+            dbAlert.classList.remove("hidden");
+            dbAlert.className = "glass-panel rounded-xl p-3.5 border-dashed border-amber-500/30 flex gap-3 items-start bg-amber-500/5 animate-pulse text-amber-300";
+            dbAlertTitle.innerText = "Sedang Mengirim Data...";
+            dbAlertDesc.innerText = "Data analisis sedang diunggah ke Google Sheets Cloud.";
+
+            // Buat objek data sesuai struktur kolom yang diinginkan
+            const formData = new FormData();
+            formData.append("Waktu", waktu);
+            formData.append("HasilDeteksi", hasilDeteksi);
+            formData.append("Akurasi", akurasi);
+
+            console.log("Mengirim payload data:", { waktu, hasilDeteksi, akurasi });
+
+            if (SCRIPT_URL === "ISI_URL_DI_SINI" || SCRIPT_URL === "") {
+                // Peringatan jika variabel URL Google Apps Script belum dikonfigurasi
+                dbAlert.className = "glass-panel rounded-xl p-3.5 border-dashed border-rose-500/30 flex gap-3 items-start bg-rose-500/5 text-rose-300";
+                dbAlertTitle.innerText = "Simulasi Berhasil (GSheets Belum Terhubung)";
+                dbAlertDesc.innerText = "Data tercatat di konsol browser. Segera isi variabel 'SCRIPT_URL' di dalam kode untuk mengaktifkan Google Sheets asli.";
+                return;
+            }
+
+            // Mengirim data menggunakan metode POST (CORS Mode: no-cors/cors disesuaikan untuk kebutuhan deployment Apps Script)
+            fetch(SCRIPT_URL, {
+                method: "POST",
+                body: formData
+            })
+            .then(response => {
+                // Perbarui status UI menjadi sukses
+                dbAlert.className = "glass-panel rounded-xl p-3.5 border-dashed border-emerald-500/30 flex gap-3 items-start bg-emerald-500/5 text-emerald-300";
+                dbAlertTitle.innerText = "Sukses Terkirim ke Google Sheets!";
+                dbAlertDesc.innerText = "Baris data baru berhasil ditambahkan ke lembar kerja spreadsheet Anda secara cloud.";
+            })
+            .catch(error => {
+                console.error("Gagal mengirim data:", error);
+                dbAlert.className = "glass-panel rounded-xl p-3.5 border-dashed border-rose-500/30 flex gap-3 items-start bg-rose-500/5 text-rose-300";
+                dbAlertTitle.innerText = "Gagal Mengirim Data";
+                dbAlertDesc.innerText = "Terjadi gangguan jaringan atau URL Apps Script salah. Periksa kembali pengaturan Anda.";
+            });
+        }
+    </script>
+</body>
+</html>
